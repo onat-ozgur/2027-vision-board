@@ -630,10 +630,15 @@
     .mini-polaroid {
       position: absolute;
       background: #FFFFFF;
-      padding: 2.5% 2.5% 4.5%;
+      padding: 1.5% 1.5% 4%;
       border-radius: 1px;
       box-shadow: 0 4px 10px rgba(34, 18, 4, 0.38);
       pointer-events: none;
+    }
+
+    /* Fotoğrafın altında not varsa alt beyaz boşluğu metne göre ayarla */
+    .mini-polaroid.has-note {
+      padding-bottom: 1.2%;
     }
 
     .mini-polaroid img {
@@ -641,6 +646,22 @@
       aspect-ratio: 5 / 4;
       object-fit: cover;
       display: block;
+    }
+
+    .mini-polaroid-note {
+      margin-top: 2px;
+      font-family: 'Kalam', 'Caveat', cursive;
+      font-weight: 700;
+      font-size: 6.5px;
+      line-height: 1.15;
+      color: #221D19;
+      text-align: center;
+      overflow: hidden;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      word-break: break-word;
+      overflow-wrap: anywhere;
     }
 
     .mini-postit {
@@ -2322,6 +2343,9 @@
             if (item.note) {
               const p = document.createElement("div");
               p.className = "item-note-input";
+              p.style.cursor = "default";
+              p.style.whiteSpace = "pre-wrap";
+              p.style.wordBreak = "break-word";
               p.textContent = item.note;
               card.appendChild(p);
             }
@@ -2596,20 +2620,28 @@
 
           boardItems.slice(0, 12).forEach((it) => {
             if (it.type === "photo") {
+              const noteText = (it.note || "").trim();
               const mp = document.createElement("div");
-              mp.className = "mini-polaroid";
+              mp.className = "mini-polaroid" + (noteText ? " has-note" : "");
               mp.style.left = `${it.xPct}%`;
               mp.style.top = `${it.yPct}%`;
               mp.style.width = `${it.wPct}%`;
               mp.style.transform = `rotate(${it.rotation || 0}deg)`;
               const im = document.createElement("img");
               im.src = it.imageDataUrl || FALLBACK_IMG_URL;
-              im.alt = "";
+              im.alt = noteText;
               im.onerror = function () {
                 this.onerror = null;
                 this.src = FALLBACK_IMG_URL;
               };
               mp.appendChild(im);
+              // Mini galeri önizlemesinde fotoğrafın altındaki notu göster
+              if (noteText) {
+                const mn = document.createElement("div");
+                mn.className = "mini-polaroid-note";
+                mn.textContent = noteText.slice(0, 48);
+                mp.appendChild(mn);
+              }
               mini.appendChild(mp);
             } else {
               const mt = document.createElement("div");

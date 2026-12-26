@@ -46,7 +46,7 @@
     }
 
     /* =====================================================================
-       1. Üst Yılbaşı Süslemeleri (Şeffaf Yüksek-DPI Canvas Çelengi)
+       1. Üst Yılbaşı Süslemeleri (Sayfanın en üstünde sabit HiDPI Canvas)
        ===================================================================== */
     .holiday-banner {
       position: absolute;
@@ -1002,11 +1002,18 @@
       "use strict";
 
       // =======================================================================
-      // 1. İsteğe Bağlı Kendi Firebase Projeni Bağlama Alanı
-      //    (Boş bırakılırsa GitHub Pages / yerel ortamda localStorage ile çalışır;
-      //     önizleme ortamında otomatik __firebase_config kullanılır.)
+      // 1. Firebase Bağlantı Ayarları (vision-board-e9399)
+      //    (GitHub Pages ve tüm cihazlar arasında canlı senkronizasyon sağlar.)
       // =======================================================================
-      const CUSTOM_FIREBASE_CONFIG = null;
+      const CUSTOM_FIREBASE_CONFIG = {
+        apiKey: "AIzaSyBe0lmNtiYZBJKsTYIyHMQHFLlN8awPzZ0",
+        authDomain: "vision-board-e9399.firebaseapp.com",
+        projectId: "vision-board-e9399",
+        storageBucket: "vision-board-e9399.firebasestorage.app",
+        messagingSenderId: "712163522762",
+        appId: "1:712163522762:web:ef4f98d2bf102e8d615c33",
+        measurementId: "G-38N07N8DNB"
+      };
 
       // Post-it renk paleti ve raptiye renkleri
       const POSTIT_COLORS = [
@@ -1097,6 +1104,8 @@
 
       const urlPanoParam = new URLSearchParams(window.location.search).get("pano");
       let didAutoOpenParam = false;
+      let didSyncInitialMeta = false;
+      let didSyncMissingLocal = false;
 
       let corkTileCanvas = null;
       let corkTileUrl = "";
@@ -1786,8 +1795,8 @@
       }
 
       // =======================================================================
-      // 10. İsteğe Bağlı Firebase Canlı Senkronizasyon
-      //     (Dinamik import: Firebase config yoksa sıfır ağ isteği ve sıfır hata)
+      // 10. Firebase Canlı Senkronizasyon
+      //     (Dinamik import: Firebase config yoksa yerel moda güvenli geçiş)
       // =======================================================================
       async function initFirebase() {
         let rawConfig = CUSTOM_FIREBASE_CONFIG;
@@ -1842,10 +1851,25 @@
                 return tb - ta;
               });
               allPublicBoards = list.filter((b) => b.isPublic === true && (b.itemCount || 0) > 0);
+              // İlk bağlantıda yalnızca yerelde kayıtlı olan pano bilgisini buluta aktar
+              if (!didSyncInitialMeta) {
+                didSyncInitialMeta = true;
+                const cloudSelf = list.find((b) => b.id === boardId);
+                if (
+                  (items.length > 0 || ownerName.trim() || isPublic) &&
+                  (!cloudSelf ||
+                    cloudSelf.isPublic !== Boolean(isPublic) ||
+                    (cloudSelf.ownerName || "") !== ownerName.trim() ||
+                    (cloudSelf.itemCount || 0) !== items.length)
+                ) {
+                  scheduleSaveMeta();
+                }
+              }
               renderPublicGallery();
               tryAutoOpenParam();
             },
-            () => {
+            (err) => {
+              console.warn("Firestore boards dinleme hatası:", err);
               syncLocalPublicGallery();
             }
           );
@@ -1861,17 +1885,24 @@
                 map.get(data.boardId).push(data);
               });
               allPublicItemsMap = map;
+              // Firebase bağlanmadan önce tarayıcıda eklenen fotoğraf/post-it'leri buluta yükle
+              if (!didSyncMissingLocal) {
+                didSyncMissingLocal = true;
+                const cloudIds = new Set((map.get(boardId) || []).map((x) => x.id));
+                const missingLocalItems = items.filter((it) => it && it.id && !cloudIds.has(it.id));
+                if (missingLocalItems.length > 0) {
+                  missingLocalItems.forEach((it) => scheduleSaveItem(it));
+                }
+              }
               renderPublicGallery();
               tryAutoOpenParam();
             },
-            () => {}
+            (err) => {
+              console.warn("Firestore items dinleme hatası:", err);
+            }
           );
-
-          // Mevcut yerel öğeler varsa buluta yansıt
-          if (items.length > 0 || ownerName.trim()) {
-            scheduleSaveMeta();
-          }
-        } catch (_) {
+        } catch (err) {
+          console.warn("Firebase bağlantısı kurulamadı:", err);
           db = null;
           currentUser = null;
           syncLocalPublicGallery();
@@ -1904,7 +1935,9 @@
               },
               { merge: true }
             );
-          } catch (_) {}
+          } catch (err) {
+            console.warn("Firestore pano bilgisi kaydetme hatası:", err);
+          }
         }, 280);
       }
 
@@ -1935,12 +1968,18 @@
               }
             );
             scheduleSaveMeta();
-          } catch (_) {}
+          } catch (err) {
+            console.warn("Firestore öğe kaydetme hatası:", err);
+          }
         }, 260);
         saveTimers.set(item.id, t);
       }
 
       async function deleteItemCloud(itemId) {
+        if (saveTimers.has(itemId)) {
+          clearTimeout(saveTimers.get(itemId));
+          saveTimers.delete(itemId);
+        }
         saveLocal();
         if (!db || !firestoreFns || !currentUser) return;
         try {
@@ -1948,7 +1987,9 @@
             firestoreFns.doc(db, "artifacts", appId, "public", "data", "board_items", itemId)
           );
           scheduleSaveMeta();
-        } catch (_) {}
+        } catch (err) {
+          console.warn("Firestore öğe silme hatası:", err);
+        }
       }
 
       // =======================================================================
